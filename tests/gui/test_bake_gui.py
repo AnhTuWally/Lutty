@@ -91,25 +91,6 @@ def test_bake_settings_overwrite_and_reopen(window, qtbot, ready):
     assert b.current_lut() is not None and b.current_lut().size == 17
 
 
-def test_own_image_check(window, qtbot, ready):
-    b = window.bake
-    window.go("bake")
-    assert not b.apply_btn.isEnabled()                          # nothing baked yet
-    do_bake(qtbot, window)
-    b.own_image.setText(str(ready / "06_ramps.exr"))
-    assert b.apply_btn.isEnabled() and not b.own_view.isEnabled()
-    b.own_render.setText(str(ready / "outputs" / "06_ramps.png"))
-    b.apply_own()
-    qtbot.waitUntil(lambda: b.worker is None, timeout=60000)
-    assert b.check["diff"] is not None and "LUT vs box" in b.own_status.text()
-    assert b.own_output().is_file() and b.own_view.isEnabled()
-    window.show_in_viewer("lut_own")
-    v = window.viewer
-    assert v.a_combo.currentData() == "ref:own" and v.b_combo.currentData() == "lut:own"
-    v._hover(10, 10)                                            # own images: no diagnostic info
-    assert "x    10" in v.readout.text()
-
-
 def test_bake_error_is_shown(window, qtbot, ready):
     b = window.bake
     window.go("bake")

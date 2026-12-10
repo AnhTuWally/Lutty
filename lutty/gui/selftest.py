@@ -88,6 +88,14 @@ def run(app) -> int:
               f"{res.get('summary', '')[:80]}")
         win.show_in_viewer("lut_ramps")
         check(win.viewer.diff is not None, "viewer: box vs baked LUT")
+        from ..review import Pair
+        win.go("review")
+        win.review.add_pairs([Pair(folder / "04_surround_bright.exr",
+                                   folder / "outputs" / "04_surround_bright.png", "bright")])
+        win.review.start()
+        check(wait(lambda: not win.review.running and win.review.result is not None),
+              "review finished")
+        check(win.review.report_path().is_file(), "review report written")
         check(not errors, f"no error dialogs {errors if errors else ''}")
         win.close()
         win.deleteLater()

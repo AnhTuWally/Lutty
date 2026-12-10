@@ -7,14 +7,33 @@ You don't know what's inside the box (a comp, a grade, a game engine's post stac
 its input and output colour spaces. Lutty generates probe images, you render them through the
 box, and Lutty tells you whether a LUT can reproduce it, which size it needs, and what gets in
 the way (sharpening, auto exposure, noise, clipping, ...). Then it bakes the LUT (.cube and
-.clf) and measures how closely it matches the box.
+.clf), measures how closely it matches the box, and lets you review it on your own
+before/after frames with a report you can send.
+
+## How it relates to a HALD CLUT
+
+At its core Lutty uses the same idea as a HALD CLUT: an image that contains every colour of a
+3D lattice (`01_lattice.exr`) is rendered through the unknown transform, and each output pixel
+becomes one LUT entry. The differences:
+
+| | HALD CLUT | Lutty |
+|---|---|---|
+| Lattice spacing | even in 0-1 display values | even in ACEScct (log) for scene-linear inputs, covering about -0.007 to 222 linear |
+| Size | fixed by the level L: an L² cube in an L³ × L³ image | any lattice size (17, 33, 65...) laid out at the exact resolution the box expects |
+| File | usually 8-bit PNG | float EXR: exact input values |
+| Layout | bare grid | corner markers and guard bands: crops, resizes, shifts and flips are detected |
+| Checks | assumes the transform is per-pixel and repeatable | five more probe images test it: a repeat (noise), a shuffled copy (sharpening, blur), bright/dark surrounds (auto-exposure), ramps (accuracy between lattice points) |
+| Output | the rendered image is the LUT | .cube and .clf (with the ACEScct shaper inside), a measured accuracy report, and review on your own frames |
+
+In short: a HALD captures the transform and trusts it is LUT-shaped; Lutty captures it the same
+way, first checks whether it really is LUT-shaped, then measures how good the resulting LUT is.
 
 ## Download
 
 Stand-alone apps for Windows, macOS and Linux (no Python needed) are attached to each
 [release](https://github.com/AnhTuWally/Lutty/releases). Unzip and run **Lutty**; the
 `lutty` program next to it is the command line
-(`lutty diag | analyze | bake | apply | simulate`).
+(`lutty diag | analyze | bake | apply | review | simulate`).
 
 ## Setup from source
 
@@ -26,8 +45,8 @@ python -m venv .venv
 Extras: `gui` (desktop app), `test` (library tests only), `dev` (everything, including the
 GUI tests), `build` (PyInstaller).
 
-This installs the commands `lutty-diag`, `lutty-analyze`, `lutty-bake`, `lutty-apply` and
-`lutty-simulate` (also available as `python -m lutty diag|analyze|bake|apply|simulate`). Image I/O uses OpenImageIO:
+This installs the commands `lutty-diag`, `lutty-analyze`, `lutty-bake`, `lutty-apply`,
+`lutty-review` and `lutty-simulate` (also available as `python -m lutty <command>`). Image I/O uses OpenImageIO:
 EXR, 16-bit PNG/TIFF and DPX are read bit-exact, with no colour management applied.
 
 ## Desktop app
@@ -55,21 +74,24 @@ A project is a folder. The app walks through the steps in a sidebar:
   sRGB view, zoom to pixels, A/B wipe and difference heatmaps, and a pixel readout that tells
   you which lattice point (and input value) you are looking at. One-click comparisons match
   the analysis tests (01↔02, 01↔03 un-shuffled, 01↔04/05, input↔render) and the bake (box ↔
-LUT on the ramps and on your own image); "Show me" on a test
+LUT on the ramps and on review pairs); "Show me" on a test
   in Analyse jumps straight there. The Analyse page's Ramps tab is an interactive plot of the
   box's response along each ramp, with the LUT's prediction and its error in codes.
 - **Bake** - 3D (or 1D) LUT, size, which lattice renders to average, .cube and/or .clf, name
   and folder. Shows the accuracy against the box between lattice points (in 10-bit codes),
   warnings, and how to use the files in Nuke, Resolve and OCIO (with a config example).
-  "Check with your own image": render a test frame through the box, apply the LUT to the same
-  frame, and see the difference in numbers and in the Viewer.
+- **Review** - check the LUT on real shots: add before/after pairs (the before frame in the
+  input space, the after frame rendered by the box), or drop two folders and frames pair up by
+  name (`shot010.0001.exr` ↔ `shot010_box.0001.png`). For each pair: thumbnails, LUT-vs-box
+  numbers in codes, a difference heatmap, and Viewer wipe/difference. Writes a
+  self-contained HTML report (all images embedded) to send to someone.
 
 Per-project GUI state (outputs folder, manual slot assignments, checklist, bake settings) is
 stored in
 `lutty_gui.json` in the project folder.
 
 `lutty-gui --self-test` checks an installation end to end (generate, simulated renders,
-checks, analysis, viewer, bake) on a tiny project and exits.
+checks, analysis, viewer, bake, review) on a tiny project and exits.
 
 ## Presets
 
@@ -145,6 +167,19 @@ Accuracy is graded on the error between lattice points: ✓ under ~1 code (p99),
 ✗ more. Large errors usually sit where saturated colours clip at the display gamut edge: the
 box changes faster there than any lattice can follow. A bigger lattice helps (the analysis
 estimates how much); resampling a captured lattice up does not.
+
+## Step 5 - review on your own frames
+
+```
+lutty-review diagnostics/bake/show_lut.cube --before-dir frames/acescg --after-dir frames/box
+lutty-review diagnostics/bake/show_lut.cube --pair plate.exr plate_box.png --html send.html
+```
+
+Render a few real frames through the black box ("after"), keep the originals ("before"), and
+Lutty compares LUT(before) with after: max / p99 / rms in 10-bit codes, the share of pixels
+off by more than 1 and 4 codes, and where the worst pixel is. Writes the LUT results,
+heatmaps, `review.json` and `review.html` - one file with every image embedded, ready to
+attach to an email or a ticket.
 
 ## Library API
 

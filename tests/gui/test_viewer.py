@@ -23,8 +23,9 @@ def analysed(window, qtbot, tmp_path):
 def test_presets_and_difference(window, analysed):
     v = window.viewer
     window.go("viewer")
-    assert all(b.isEnabled() for k, b in v.preset_buttons.items() if not k.startswith("lut"))
-    assert not any(b.isEnabled() for k, b in v.preset_buttons.items() if k.startswith("lut"))
+    later = {"lut_ramps", "review"}                         # need a bake / a review
+    assert all(b.isEnabled() for k, b in v.preset_buttons.items() if k not in later)
+    assert not any(b.isEnabled() for k, b in v.preset_buttons.items() if k in later)
     v.show_preset("determinism")
     assert v.current_mode() == "diff" and v.diff is not None
     assert v.diff[v.diff_mask].max() == 0                  # sim box is deterministic

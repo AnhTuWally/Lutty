@@ -42,13 +42,15 @@ PRESETS = {
     "lut_ramps": ("out:06_ramps", "lut:06_ramps", "diff",
                   "The black box against the baked LUT on the ramps: what the LUT gets wrong "
                   "between lattice points"),
-    "lut_own": ("ref:own", "lut:own", "wipe",
-                "Your own test image: the black box's render against the baked LUT"),
+    "review": ("ref:review", "lut:review", "wipe",
+               "Review pair: the black box's render against the baked LUT on your own frame"),
+    "review_diff": ("ref:review", "lut:review", "diff",
+                    "Review pair: difference between the black box and the baked LUT"),
 }
 PRESET_LABELS = {"input_vs_render": "Input ↔ render", "determinism": "01 ↔ 02 repeat",
                  "spatial": "01 ↔ 03 un-shuffled", "bright": "01 ↔ 04 bright",
                  "dark": "01 ↔ 05 dark", "ramps": "Ramps in ↔ out",
-                 "lut_ramps": "Box ↔ LUT ramps", "lut_own": "Box ↔ LUT own image"}
+                 "lut_ramps": "Box ↔ LUT ramps", "review": "Box ↔ LUT review"}
 MODES = [("single", "A only"), ("wipe", "A | B wipe"), ("diff", "Difference |A − B|")]
 VIEWS = [("auto", "Auto"), ("raw", "Raw values"), ("log", "Log (input space)"),
          ("srgb", "Linear → sRGB")]

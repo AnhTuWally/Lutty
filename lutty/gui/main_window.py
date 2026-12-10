@@ -17,13 +17,15 @@ from .pages.analyse import AnalysePage, verdict_level
 from .pages.bake import BakePage
 from .pages.generate import GeneratePage
 from .pages.render import RenderPage
+from .pages.review import ReviewPage
 from .pages.viewer import ViewerPage
 from .pages.setup import SetupPage
 from .pages.welcome import WelcomePage
 from .project import Project, add_recent, recent_projects
 
 STEPS = [("setup", "① Setup"), ("generate", "② Generate"), ("render", "③ Render"),
-         ("analyse", "④ Analyse"), ("bake", "⑤ Bake"), ("viewer", "🔍 Viewer")]
+         ("analyse", "④ Analyse"), ("bake", "⑤ Bake"), ("review", "⑥ Review"),
+         ("viewer", "🔍 Viewer")]
 
 
 class MainWindow(QMainWindow):
@@ -68,13 +70,16 @@ class MainWindow(QMainWindow):
         self.render = RenderPage()
         self.analyse = AnalysePage(self.render.effective_files, self.render.outputs_dir)
         self.bake = BakePage(self.render.effective_files, self.render.outputs_dir)
-        self.viewer = ViewerPage(self.render.effective_files, self.bake.viewer_sources)
+        self.review = ReviewPage(lambda: self.bake.default_out())
+        self.viewer = ViewerPage(self.render.effective_files,
+                                 lambda: self.bake.viewer_sources() | self.review.viewer_sources())
         self.pages = {
             "setup": self.setup,
             "generate": self.generate,
             "render": self.render,
             "analyse": self.analyse,
             "bake": self.bake,
+            "review": self.review,
             "viewer": self.viewer,
         }
         self.stack.addWidget(self.welcome)
@@ -101,6 +106,10 @@ class MainWindow(QMainWindow):
         self.bake.back_requested.connect(lambda: self.go("analyse"))
         self.bake.baked.connect(lambda _: self._update_steps())
         self.bake.view_requested.connect(self.show_in_viewer)
+        self.bake.review_requested.connect(lambda: self.go("review"))
+        self.review.back_requested.connect(lambda: self.go("bake"))
+        self.review.reviewed.connect(lambda _: self._update_steps())
+        self.review.view_requested.connect(self.show_in_viewer)
 
     def _build_menus(self):
         m = self.menuBar().addMenu("&File")
@@ -159,6 +168,8 @@ class MainWindow(QMainWindow):
             self.analyse.refresh()
         elif key == "bake":
             self.bake.refresh()
+        elif key == "review":
+            self.review.refresh()
         elif key == "viewer":
             self.viewer.refresh()
 
@@ -256,6 +267,7 @@ class MainWindow(QMainWindow):
             self.render.show_project(project)
         self.analyse.show_project(project)
         self.bake.show_project(project)
+        self.review.show_project(project)
         self.viewer.show_project(project)
         self.statusBar().showMessage(f"Project: {project.folder}")
         self._update_steps()
@@ -269,6 +281,9 @@ class MainWindow(QMainWindow):
             return False
         if self.bake.running:
             self.error("A bake is still running - wait for it or cancel it first.")
+            return False
+        if self.review.running:
+            self.error("A review is still running - wait for it or cancel it first.")
             return False
         return True
 
@@ -301,6 +316,7 @@ class MainWindow(QMainWindow):
         self.render.show_project(self.project)
         self.analyse.show_project(self.project)
         self.bake.show_project(self.project)
+        self.review.show_project(self.project)
         self.viewer.show_project(self.project)
         self._update_steps()
         self.statusBar().showMessage(f"Generated {len(manifest['files'])} images in "
@@ -347,6 +363,9 @@ class MainWindow(QMainWindow):
                 lv = self.bake.level()
                 if lv:
                     marks["bake"] = {"ok": "  ✓", "warn": "  ⚠", "fail": "  ✗"}.get(lv, "  ✓")
+            lv = self.review.level()
+            if lv:
+                marks["review"] = {"ok": "  ✓", "warn": "  ⚠", "fail": "  ✗"}.get(lv, "")
         for i, (key, label) in enumerate(STEPS):
             it = self.steps.item(i)
             it.setText(label + marks[key])
@@ -355,13 +374,15 @@ class MainWindow(QMainWindow):
                            "render": "Bring the black box's renders back",
                            "analyse": "Analyse the renders",
                            "bake": "Bake the LUT (.cube / .clf) and check it against the box",
+                           "review": "Compare the LUT with the box on your own before/after "
+                                     "frames; export a report to send",
                            "viewer": "Look at the inputs and renders: exposure, channels, "
                                      "pixel values, A/B wipe, differences"}[key])
 
     # ------------------------------------------------------------------ close
     def closeEvent(self, e):
-        busy = [w for w in (self.generate.worker, self.analyse.worker, self.bake.worker)
-                if w is not None]
+        busy = [w for w in (self.generate.worker, self.analyse.worker, self.bake.worker,
+                            self.review.worker) if w is not None]
         if busy:
             if not self.confirm("Work in progress", "Images are still being generated, "
                                 "analysed or baked. Cancel and quit?", "Cancel and quit"):

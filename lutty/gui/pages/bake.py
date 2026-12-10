@@ -24,13 +24,13 @@ from .analyse import verdict_level
 
 LEVEL = {"ok": ("✓", OK), "warn": ("⚠", WARN), "fail": ("✗", ERR), "unknown": ("?", WARN)}
 SIZES_1D = (1024, 4096, 16384)
-OWN = "own"
 
 
 class BakePage(QWidget):
     baked = Signal(object)              # result dict
     view_requested = Signal(str)        # viewer preset
     back_requested = Signal()
+    review_requested = Signal()
 
     def __init__(self, files_provider: Callable[[], dict], outputs_provider: Callable[[], Path],
                  parent=None):
@@ -41,7 +41,6 @@ class BakePage(QWidget):
         self.result: Optional[dict] = None          # last bake (as written to *_bake.json)
         self.result_path: Optional[Path] = None
         self.worker: Optional[Worker] = None
-        self.check: Optional[dict] = None           # last own-image check
         self._lut: Optional[Lut] = None
         self._loading = False
         self._error: Optional[str] = None
@@ -115,26 +114,16 @@ class BakePage(QWidget):
         f.addRow(self.settings_error)
         top.addWidget(box, 3)
 
-        box = QGroupBox("Check with your own image")
-        f = QFormLayout(box)
-        f.addRow(QLabel("Render a test frame through the black box, then compare it with the "
-                        "baked LUT applied to the same frame.", wordWrap=True,
-                        styleSheet="color:#aaa;"))
-        self.own_image, row = self._path_row("Image in the input space (EXR…)")
-        f.addRow("Image:", row)
-        self.own_render, row = self._path_row("The black box's render of it (optional)")
-        f.addRow("Box render:", row)
-        row = QHBoxLayout()
-        self.apply_btn = QPushButton("Apply LUT")
-        self.apply_btn.clicked.connect(self.apply_own)
-        row.addWidget(self.apply_btn)
-        self.own_view = QPushButton("Show in viewer  →")
-        self.own_view.clicked.connect(lambda: self.view_requested.emit("lut_own"))
-        row.addWidget(self.own_view)
-        row.addStretch()
-        f.addRow(row)
-        self.own_status = QLabel(wordWrap=True, textFormat=Qt.TextFormat.RichText)
-        f.addRow(self.own_status)
+        box = QGroupBox("Next: check it on real shots")
+        bl = QVBoxLayout(box)
+        bl.addWidget(QLabel("Render a few of your own frames through the black box and compare "
+                            "them with the baked LUT in <b>⑥ Review</b>: before/after pairs, "
+                            "numbers, heatmaps and an HTML report to send.", wordWrap=True,
+                            styleSheet="color:#aaa;"))
+        self.review_btn = QPushButton("Review on your own frames  →")
+        self.review_btn.clicked.connect(self.review_requested)
+        bl.addWidget(self.review_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        bl.addStretch()
         top.addWidget(box, 2)
         v.addLayout(top)
 
@@ -191,26 +180,8 @@ class BakePage(QWidget):
             c.toggled.connect(self._settings_changed)
         self.name.textChanged.connect(self._settings_changed)
         self.out.textChanged.connect(self._settings_changed)
-        self.own_image.textChanged.connect(self._own_changed)
-        self.own_render.textChanged.connect(self._own_changed)
-
-    def _path_row(self, tip: str):
-        row = QHBoxLayout()
-        e = QLineEdit()
-        e.setToolTip(tip)
-        e.setPlaceholderText(tip)
-        row.addWidget(e, 1)
-        b = QPushButton("Browse…")
-        b.clicked.connect(lambda: self._browse_file(e, tip))
-        row.addWidget(b)
-        return e, row
 
     # ------------------------------------------------------------------ dialogs (overridable)
-    def ask_open_file(self, title: str, start: str) -> Optional[str]:
-        f, _ = QFileDialog.getOpenFileName(self, title, start,
-                                           "Images (*.exr *.tif *.tiff *.png *.dpx *.jpg)")
-        return f or None
-
     def ask_folder(self, title: str, start: str) -> Optional[str]:
         return QFileDialog.getExistingDirectory(self, title, start) or None
 
@@ -222,12 +193,6 @@ class BakePage(QWidget):
         box.exec()
         return box.clickedButton() is yes
 
-    def _browse_file(self, edit: QLineEdit, title: str):
-        start = edit.text() or (str(self.project.folder) if self.project else "")
-        f = self.ask_open_file(title, start)
-        if f:
-            edit.setText(f)
-
     def _browse_out(self):
         d = self.ask_folder("Bake folder", self.out.text() or str(self.default_out()))
         if d:
@@ -237,7 +202,6 @@ class BakePage(QWidget):
     def show_project(self, project: Project):
         self.project = project
         self._lut = None
-        self.check = None
         st = project.state.get("bake", {})
         self._loading = True
         cfg = B.BakeConfig.from_dict(st.get("config", {}))
@@ -247,8 +211,6 @@ class BakePage(QWidget):
             c.setChecked(k in cfg.formats)
         self.name.setText(cfg.name or "")
         self.out.setText(cfg.out_dir or "")
-        self.own_image.setText(st.get("own_image", ""))
-        self.own_render.setText(st.get("own_render", ""))
         self._fill_sizes(cfg.size)
         self._loading = False
         last = st.get("last")
@@ -266,7 +228,6 @@ class BakePage(QWidget):
         self._show_analysis()
         self._settings_changed()
         self._render_result()
-        self._own_changed()
 
     @property
     def manifest(self) -> Optional[dict]:
@@ -541,81 +502,8 @@ class BakePage(QWidget):
                     self._lut = None
         return self._lut
 
-    # ------------------------------------------------------------------ own image
-    def _own_paths(self):
-        img = Path(self.own_image.text().strip()) if self.own_image.text().strip() else None
-        ref = Path(self.own_render.text().strip()) if self.own_render.text().strip() else None
-        return img, ref
-
-    def own_output(self) -> Optional[Path]:
-        img, _ = self._own_paths()
-        if img is None or not self.result or not self.result["files"]:
-            return None
-        name = Path(self.result["files"][0]).stem
-        return Path(self.result["files"][0]).parent / "check" / f"{name}_{img.stem}_lut.exr"
-
-    def _own_changed(self, *_):
-        if self.project is None or self._loading:
-            return
-        img, ref = self._own_paths()
-        st = self.project.state.setdefault("bake", {})
-        st["own_image"], st["own_render"] = (str(img) if img else ""), (str(ref) if ref else "")
-        self.project.save_state()
-        lut_ok = self.current_lut() is not None
-        self.apply_btn.setEnabled(lut_ok and img is not None and img.is_file()
-                                  and self.worker is None)
-        self.apply_btn.setToolTip("" if lut_ok else "Bake a LUT with the .cube format first")
-        out = self.own_output()
-        self.own_view.setEnabled(out is not None and out.is_file() and ref is not None
-                                 and ref.is_file())
-
-    def apply_own(self):
-        lut = self.current_lut()
-        img, ref = self._own_paths()
-        if lut is None or img is None or self.worker is not None:
-            return
-        out = self.own_output()
-        self.own_status.setText("Applying…")
-        self.apply_btn.setEnabled(False)
-        self.worker = Worker(B.apply_to_image, lut, img, out,
-                             ref if ref and ref.is_file() else None)
-        s = self.worker.signals
-        s.finished.connect(guarded(self, self._applied))
-        s.failed.connect(guarded(self, lambda msg: self.own_status.setText(
-            f"<span style='color:{ERR.name()}'>✗ {html.escape(msg)}</span>")))
-        s.done.connect(guarded(self, self._apply_done))
-        self.worker.start()
-
-    def _applied(self, res: dict):
-        self.check = res
-        d = res["diff"]
-        if d is None:
-            self.own_status.setText(f"Wrote <code>{html.escape(res['output'])}</code>. Add the "
-                                    "box's render to compare.")
-            return
-        bad = d["over_4_codes"]
-        col = (OK if d["p99_codes"] <= 1 and bad < 0.001 else
-               WARN if d["p99_codes"] <= 4 else ERR).name()
-        self.own_status.setText(
-            f"<span style='color:{col}'><b>LUT vs box:</b> max {d['max_codes']:.1f}, p99 "
-            f"{d['p99_codes']:.2f}, rms {d['rms_codes']:.2f} codes · "
-            f"{d['over_1_code'] * 100:.2f}% of pixels &gt;1 code, {bad * 100:.2f}% &gt;4</span>")
-
-    def _apply_done(self):
-        self.worker = None
-        self._own_changed()
-
     # ------------------------------------------------------------------ viewer
     def viewer_sources(self) -> dict[str, tuple[str, Path]]:
-        """Extra images for the viewer: the LUT applied to 06 and to the user's own image."""
-        out = {}
+        """Extra images for the viewer: the LUT applied to 06_ramps."""
         p = self._check_image()
-        if p is not None:
-            out["lut:06_ramps"] = ("LUT    06_ramps", p)
-        img, ref = self._own_paths()
-        o = self.own_output()
-        if o is not None and o.is_file():
-            out[f"lut:{OWN}"] = (f"LUT    {img.name}", o)
-            if ref is not None and ref.is_file():
-                out[f"ref:{OWN}"] = (f"Render {ref.name}", ref)
-        return out
+        return {"lut:06_ramps": ("LUT    06_ramps", p)} if p is not None else {}

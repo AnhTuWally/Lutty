@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lutty"
-version = "0.7.0"
+version = "0.8.0"
 description = "Build LUTs from black-box colour transforms by probing them with known images"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,6 +31,7 @@ lutty-analyze = "lutty.cli.analyze:main"
 lutty-simulate = "lutty.cli.simulate:main"
 lutty-bake = "lutty.cli.bake:main"
 lutty-apply = "lutty.cli.apply:main"
+lutty-review = "lutty.cli.review:main"
 
 [project.gui-scripts]
 lutty-gui = "lutty.gui.app:main"
