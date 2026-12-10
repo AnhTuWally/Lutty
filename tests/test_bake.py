@@ -191,8 +191,9 @@ def test_ocio_config_example_works(diag, render, tmp_path, fmt):
     snippet = lines[next(i for i, s in enumerate(lines) if "- !<ColorSpace>" in s):]
     snippet = textwrap.indent(textwrap.dedent("\n".join(snippet)), "  ")
     y = base.serialize().replace("\ncolorspaces:\n", "\ncolorspaces:\n" + snippet + "\n", 1)
-    y = y.replace('search_path: ""', f'search_path: "{tmp_path.as_posix()}"', 1)
     cfg = O.Config.CreateFromStream(y)
+    cfg.clearSearchPaths()
+    cfg.addSearchPath(str(tmp_path))       # not via YAML: OCIO splits search_path at ':' (C:/...)
     cfg.validate()
     proc = cfg.getProcessor("ACEScg", f"ex_{fmt}").getDefaultCPUProcessor()
     px = np.exp(np.random.default_rng(1).uniform(-7, 4, (2000, 3))).astype(np.float32)
