@@ -11,6 +11,8 @@ Examples
   lutty-diag -i acescg --width 2048 --height 858        # any size in pixels
   lutty-diag -i custom --kind log --domain 0 1 --grey 0.41
   lutty-diag --list-spaces
+  lutty-diag --ocio-config /show/config.ocio --ocio-colorspace "ARRI LogC4"
+  lutty-diag --ocio-config ocio://studio-config-latest --list-ocio-spaces
   lutty-diag --preset "ACEScg · HD 1920×1080 · 33³" -o shot010_diag
   lutty-diag --preset acescg -n 17                       # a preset, with one setting changed
   lutty-diag -i arri_logc4 -n 17 --save-preset "LogC4 quick"
@@ -54,6 +56,16 @@ def make_parser(explicit_only: bool = False) -> argparse.ArgumentParser:
                         "Asked interactively if omitted.")
     p.add_argument("--list-spaces", action="store_true", default=d(False),
                    help="list known input spaces and exit")
+
+    g = p.add_argument_group("input space from an OCIO config (--input-space ocio)")
+    g.add_argument("--ocio-config", metavar="PATH",
+                   help="OCIO config file, or ocio://cg-config-latest / "
+                        "ocio://studio-config-latest (default: $OCIO)")
+    g.add_argument("--ocio-colorspace", metavar="NAME",
+                   help="the input colour space, by name or alias (implies -i ocio); its kind "
+                        "comes from the config, --kind overrides it")
+    g.add_argument("--list-ocio-spaces", action="store_true", default=d(False),
+                   help="list the colour spaces of the OCIO config and exit")
 
     g = p.add_argument_group("describing a custom input space (--input-space custom)")
     g.add_argument("--kind", choices=csp.KINDS,
@@ -137,12 +149,15 @@ def prompt_size() -> tuple[int, int]:
 _OVERRIDES = {"input_space": "input_space", "kind": "kind", "primaries": "primaries",
               "description": "description", "output_space": "output_space",
               "lattice_size": "lattice_size", "grey": "grey", "bright": "bright",
-              "dark": "dark", "guard": "guard", "seed": "seed", "half": "half"}
+              "dark": "dark", "guard": "guard", "seed": "seed", "half": "half",
+              "ocio_config": "ocio_config", "ocio_colorspace": "ocio_colorspace"}
 
 
 def build_config(args, explicit: dict | None = None) -> DiagConfig:
     if getattr(args, "preset", None):
         return _config_from_preset(args, explicit if explicit is not None else vars(args))
+    if args.ocio_colorspace and not args.input_space:
+        args.input_space = "ocio"
     interactive = not args.input_space and sys.stdin.isatty()
     space, kind = args.input_space, args.kind
     if not space:
@@ -158,6 +173,7 @@ def build_config(args, explicit: dict | None = None) -> DiagConfig:
         w, h = DEFAULT_SIZE
     return DiagConfig(
         input_space=space, kind=kind, primaries=args.primaries, description=args.description,
+        ocio_config=args.ocio_config, ocio_colorspace=args.ocio_colorspace,
         out_dir=args.out,
         width=args.width if args.width is not None else w,
         height=args.height if args.height is not None else h,
@@ -179,6 +195,8 @@ def _config_from_preset(args, explicit: dict) -> DiagConfig:
     for k in ("width", "height"):
         if k in explicit:
             changes[k] = explicit[k]
+    if "ocio_colorspace" in changes and "input_space" not in changes:
+        changes["input_space"] = "ocio"
     if changes.get("input_space", cfg.input_space) != "custom" and "input_space" in changes:
         changes.setdefault("kind", None)
     return dataclasses.replace(cfg, **changes)
@@ -188,6 +206,14 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     if args.list_spaces:
         print("Input colour spaces:\n" + csp.describe_presets())
+        return 0
+    if args.list_ocio_spaces:
+        from .. import ocio
+        try:
+            print(ocio.describe_spaces(args.ocio_config))
+        except LuttyError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
         return 0
     if args.list_presets:
         errors: list = []

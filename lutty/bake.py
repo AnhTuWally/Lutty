@@ -114,7 +114,8 @@ def valid_name(name: str) -> bool:
 
 def default_name(m: dict, lut_type: str, size: int) -> str:
     cs = space_from_manifest(m)
-    base = f"{cs.name}_to_{m['output_space']}"
+    src = cs.ocio["colorspace"] if cs.ocio else cs.name
+    base = f"{src}_to_{m['output_space']}"
     base = re.sub(r"[^\w.\-]+", "_", base)
     return f"{base}_{size}" if lut_type == "3d" else f"{base}_1d{size}"
 
@@ -203,7 +204,8 @@ def render_text(d: dict, m: dict) -> str:
 
 def usage(d: dict, m: dict) -> list[str]:
     """Instructions for using the written files, per format."""
-    cs_name = d["input_space"]["name"]
+    ocio_in = d["input_space"].get("ocio")
+    cs_name = ocio_in["colorspace"] if ocio_in else d["input_space"]["name"]
     out = d["output_space"]
     files = [Path(f) for f in d["files"]]
     cube = next((f for f in files if f.suffix == ".cube"), None)
@@ -220,7 +222,8 @@ def usage(d: dict, m: dict) -> list[str]:
         if acescct:
             L += [f"  {cube.name}: expects ACEScct-encoded input - convert {cs_name} to "
                   "ACEScct (same primaries) before it, outputs " + out + ".",
-                  "    - Nuke: OCIOColorSpace (in: " + OCIO_NAMES.get(cs_name, cs_name) +
+                  "    - Nuke: OCIOColorSpace (in: " + (cs_name if ocio_in else
+                                                    OCIO_NAMES.get(cs_name, cs_name)) +
                   ", out: ACEScct), then Vectorfield (tetrahedral) with this .cube.",
                   "    - Resolve: ACEScct timeline (or a Color Space Transform to ACEScct), then "
                   "apply this LUT.",
@@ -230,7 +233,7 @@ def usage(d: dict, m: dict) -> list[str]:
                   "    - Nuke: Vectorfield (tetrahedral); Resolve: apply as a LUT; OCIO: "
                   "FileTransform."]
     if clf or cube:
-        src = OCIO_NAMES.get(cs_name, f"<your config's name for {cs_name}>")
+        src = cs_name if ocio_in else OCIO_NAMES.get(cs_name, f"<your config's name for {cs_name}>")
         f = clf or cube
         steps = [f"        - !<ColorSpaceTransform> {{src: ACES2065-1, dst: {src}}}"]
         if f is cube and acescct:

@@ -42,8 +42,9 @@ python -m venv .venv
 .venv/bin/pip install -e ".[dev]"        # Windows: .venv\Scripts\pip install -e ".[dev]"
 ```
 
-Extras: `gui` (desktop app), `test` (library tests only), `dev` (everything, including the
-GUI tests), `build` (PyInstaller).
+Extras: `gui` (desktop app, includes OpenColorIO), `ocio` (OCIO input spaces on the command
+line), `test` (library tests only), `dev` (everything, including the GUI tests), `build`
+(PyInstaller).
 
 This installs the commands `lutty-diag`, `lutty-analyze`, `lutty-bake`, `lutty-apply`,
 `lutty-review` and `lutty-simulate` (also available as `python -m lutty <command>`). Image I/O uses OpenImageIO:
@@ -58,7 +59,8 @@ lutty-gui                      # or: lutty-gui path/to/project, python -m lutty 
 
 A project is a folder. The app walks through the steps in a sidebar:
 
-- **Setup** - colour spaces, image size in pixels, lattice, advanced settings; validated live,
+- **Setup** - colour spaces (built-in, custom, or any space of an OCIO config), image size in
+  pixels, lattice, advanced settings; validated live,
   with a layout preview and the equivalent command line. **Presets** save and recall whole
   setups (built-in ones like "ACEScg · HD 1920×1080 · 33³", your own, and studio-wide ones).
 - **Generate** - writes the images in the background and shows thumbnails.
@@ -117,6 +119,26 @@ lutty-diag -i acescg --width 2048 --height 858
 lutty-diag --list-spaces
 lutty-diag -i custom --kind log --grey 0.41  # describe an unknown space
 ```
+
+### Input space from an OCIO config
+
+Any colour space of your show's OCIO config (or OpenColorIO's built-in ACES configs) can be
+the input space - camera logs, display encodings, anything Lutty does not know by itself:
+
+```
+lutty-diag --ocio-config /show/config.ocio --list-ocio-spaces
+lutty-diag --ocio-config /show/config.ocio --ocio-colorspace "ARRI LogC4"
+lutty-diag --ocio-config ocio://studio-config-latest --ocio-colorspace "S-Log3 S-Gamut3"
+lutty-diag --ocio-colorspace ACEScct          # config from $OCIO
+```
+
+In the app: Setup → Input colour space → **OCIO**, then pick the config and the colour space.
+Lutty takes the kind (scene-linear / log / display) from the space's `encoding` - or measures
+it when the config does not say - and places mid-grey and the surrounds using OCIO's curve
+(against the `scene_linear` role, or `cie_xyz_d65_interchange` for display spaces). `--kind`
+overrides the kind. Only this step needs OpenColorIO (`pip install opencolorio`, included in
+the `gui` extra); the project records the space, and the bake's OCIO config example uses its
+name from your config.
 
 Writes `diagnostics/` with six EXR probe images, `manifest.json` and `INSTRUCTIONS.txt`.
 Use the image size the black box expects; the lattice and ramps adapt to any size.

@@ -166,6 +166,7 @@ class ColorSpace:
     from_linear: Optional[Curve]
     domain: tuple[float, float] = (0.0, 1.0)
     aliases: tuple[str, ...] = ()
+    ocio: Optional[dict] = None          # config / colorspace, for spaces from an OCIO config
 
     # ---- shaper: lattice coordinate u <-> pixel value in this space
     @property
@@ -195,7 +196,7 @@ class ColorSpace:
             "shaper": self.shaper_name,
             "default_domain": list(self.domain),
             "transfer_known": self.kind == SCENE_LINEAR or self.to_linear is not None,
-        }
+        } | ({"ocio": self.ocio} if self.ocio else {})
 
 
 def _lin(name, desc, prim, aliases=()):
@@ -252,10 +253,23 @@ def custom(kind: str, primaries: str = "unknown", description: str = "") -> Colo
                       None, None, (0.0, 1.0))
 
 
+def recorded(name: str, kind: str, primaries: str = "unknown", description: str = "",
+             ocio: Optional[dict] = None) -> ColorSpace:
+    """A space known only by what a manifest recorded (curve unknown, kind known)."""
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {KINDS}")
+    ident = kind == SCENE_LINEAR
+    return ColorSpace(name, description or name, kind, primaries,
+                      _identity if ident else None, _identity if ident else None,
+                      (0.0, 1.0), ocio=ocio)
+
+
 def describe_presets() -> str:
     lines = []
     for cs in PRESETS.values():
         alias = f"  (aliases: {', '.join(cs.aliases)})" if cs.aliases else ""
         lines.append(f"  {cs.name:<13} {cs.kind:<13} {cs.description}{alias}")
     lines.append("  custom        <--kind>      describe it yourself: --kind, --domain, --grey ...")
+    lines.append("  ocio          <--ocio-colorspace>  any space of an OCIO config: --ocio-config, "
+                 "--ocio-colorspace, --list-ocio-spaces")
     return "\n".join(lines)

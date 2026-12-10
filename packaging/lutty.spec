@@ -13,8 +13,8 @@ sys.path.insert(0, str(ROOT))
 from lutty import __version__  # noqa: E402
 
 datas, binaries, hidden = [], [], []
-# OpenImageIO ships its own shared libraries, plugins and fonts inside the wheel.
-for pkg in ("OpenImageIO",):
+# OpenImageIO / OpenColorIO ship their own shared libraries (and OIIO plugins, fonts).
+for pkg in ("OpenImageIO", "PyOpenColorIO"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

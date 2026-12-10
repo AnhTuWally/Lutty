@@ -62,10 +62,13 @@ class DiagConfig:
     height: int = DEFAULT_SIZE[1]
     lattice_size: int = 33
     output_space: str = "rec709"
-    # custom input space
+    # custom input space (kind also overrides the detected kind of an OCIO space)
     kind: Optional[str] = None
     primaries: Optional[str] = None
     description: str = ""
+    # input space from an OCIO config (input_space "ocio"); config None = $OCIO
+    ocio_config: Optional[str] = None
+    ocio_colorspace: Optional[str] = None
     # overrides
     domain: Optional[tuple[float, float]] = None
     grey: Optional[float] = None
@@ -104,6 +107,11 @@ def parse_size(s: str) -> tuple[int, int]:
 
 
 def resolve_space(cfg: DiagConfig) -> csp.ColorSpace:
+    if cfg.input_space.strip().lower() == "ocio":
+        if not cfg.ocio_colorspace:
+            raise LuttyError("an OCIO input space needs a colour space name from the config")
+        from . import ocio
+        return ocio.describe(cfg.ocio_config, cfg.ocio_colorspace, cfg.kind)
     if cfg.input_space.strip().lower() == "custom":
         if not cfg.kind:
             raise LuttyError("a custom input space needs a kind (scene_linear, log or display)")
@@ -122,6 +130,12 @@ def resolve_space(cfg: DiagConfig) -> csp.ColorSpace:
 def equivalent_command(cfg: DiagConfig) -> str:
     """The CLI line that reproduces this configuration."""
     a = ["lutty-diag", "-i", cfg.input_space]
+    if cfg.input_space.lower() == "ocio":
+        if cfg.ocio_config:
+            a += ["--ocio-config", cfg.ocio_config]
+        a += ["--ocio-colorspace", str(cfg.ocio_colorspace)]
+        if cfg.kind:
+            a += ["--kind", cfg.kind]
     if cfg.input_space.lower() == "custom":
         a += ["--kind", str(cfg.kind)]
         if cfg.primaries:

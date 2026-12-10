@@ -33,6 +33,9 @@ def space_from_manifest(m: dict) -> csp.ColorSpace:
     s = m["input_space"]
     if s["name"] == "custom":
         return csp.custom(s["kind"], s.get("primaries", "unknown"), s.get("description", ""))
+    if s["name"].startswith("ocio:"):
+        return csp.recorded(s["name"], s["kind"], s.get("primaries", "unknown"),
+                            s.get("description", ""), s.get("ocio"))
     return csp.lookup(s["name"])
 
 

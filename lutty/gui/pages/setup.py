@@ -117,6 +117,7 @@ class SetupPage(QWidget):
         for name, cs in csp.PRESETS.items():
             self.space.addItem(f"{name}  —  {cs.description}", name)
         self.space.addItem("custom  —  describe it yourself", "custom")
+        self.space.addItem("OCIO  —  a colour space from an OCIO config", "ocio")
         self.space.setToolTip(H.INPUT_SPACE)
         self.space.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.space.setMinimumContentsLength(18)
@@ -131,6 +132,34 @@ class SetupPage(QWidget):
                             ("Description", self.description)]
         for label, w in self.custom_rows:
             f.addRow(label, w)
+        # input space from an OCIO config
+        self.ocio_config = QComboBox(minimumContentsLength=24)
+        self.ocio_config.setToolTip("Your show's config.ocio, $OCIO, or one of the ACES configs "
+                                    "built into OpenColorIO")
+        self.ocio_browse = QPushButton("Browse…")
+        self.ocio_browse.clicked.connect(self._browse_ocio)
+        row = QHBoxLayout()
+        row.addWidget(self.ocio_config, 1)
+        row.addWidget(self.ocio_browse)
+        self.ocio_config_row = QWidget()
+        self.ocio_config_row.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.ocio_space = QComboBox(minimumContentsLength=24, maxVisibleItems=25)
+        self.ocio_space.setToolTip("The colour space the black box expects, as named in the "
+                                   "config. Its kind (scene-linear / log / display) and curve "
+                                   "come from OCIO.")
+        self.ocio_kind = QComboBox()
+        self.ocio_kind.addItem("auto (from the config)", None)
+        for k in csp.KINDS:
+            self.ocio_kind.addItem(k, k)
+        self.ocio_kind.setToolTip("Override the kind OCIO reports, if the config gets it wrong")
+        self.ocio_info = QLabel(wordWrap=True)
+        self.ocio_info.setStyleSheet("color:#999;")
+        self.ocio_rows = [("OCIO config", self.ocio_config_row), ("Colour space", self.ocio_space),
+                          ("Kind", self.ocio_kind), ("", self.ocio_info)]
+        for label, w in self.ocio_rows:
+            f.addRow(label, w)
+        self._fill_ocio_configs()
         self.output = QComboBox(editable=True)
         self.output.addItems(OUTPUT_SPACES)
         self.output.setToolTip(H.OUTPUT_SPACE)
@@ -270,6 +299,9 @@ class SetupPage(QWidget):
         for w in (self.half, self.preview):
             w.toggled.connect(self._changed)
         self.kind.currentIndexChanged.connect(self._changed)
+        self.ocio_config.currentIndexChanged.connect(self._ocio_config_changed)
+        self.ocio_space.currentIndexChanged.connect(self._changed)
+        self.ocio_kind.currentIndexChanged.connect(self._changed)
         for w in (self.primaries, self.description):
             w.textChanged.connect(self._changed)
         self.output.currentTextChanged.connect(self._changed)
@@ -281,9 +313,14 @@ class SetupPage(QWidget):
         self._loading = True
         try:
             i = self.space.findData(cfg.input_space if cfg.input_space in csp.PRESETS
-                                    or cfg.input_space == "custom" else _lookup(cfg.input_space))
+                                    or cfg.input_space in ("custom", "ocio")
+                                    else _lookup(cfg.input_space))
             self.space.setCurrentIndex(max(0, i))
-            if cfg.kind:
+            if cfg.input_space == "ocio":
+                self._fill_ocio_configs(cfg.ocio_config or "")
+                self._fill_ocio_spaces(cfg.ocio_colorspace)
+                self.ocio_kind.setCurrentIndex(max(0, self.ocio_kind.findData(cfg.kind)))
+            elif cfg.kind:
                 self.kind.setCurrentText(cfg.kind)
             self.primaries.setText(cfg.primaries or "")
             self.description.setText(cfg.description or "")
@@ -314,12 +351,16 @@ class SetupPage(QWidget):
     def current_config(self) -> DiagConfig:
         space = self.space.currentData()
         custom = space == "custom"
+        ocio = space == "ocio"
         return DiagConfig(
             input_space=space, out_dir=getattr(self, "folder", "diagnostics"),
+            ocio_config=(self.ocio_config.currentData() or None) if ocio else None,
+            ocio_colorspace=self.ocio_space.currentData() if ocio else None,
             width=self.width_.value(), height=self.height_.value(),
             lattice_size=self.lattice.value(),
             output_space=self.output.currentText().strip() or "rec709",
-            kind=self.kind.currentText() if custom else None,
+            kind=self.kind.currentText() if custom else
+            self.ocio_kind.currentData() if ocio else None,
             primaries=(self.primaries.text().strip() or None) if custom else None,
             description=self.description.text().strip() if custom else "",
             domain=(self.domain_lo.value(), self.domain_hi.value()) if self.domain_on.isChecked() else None,
@@ -339,12 +380,73 @@ class SetupPage(QWidget):
         self._changed()
 
     def _update_custom_rows(self):
-        custom = self.space.currentData() == "custom"
-        for label, w in self.custom_rows:
-            w.setVisible(custom)
-            lab = self._form_bb.labelForField(w)
-            if lab:
-                lab.setVisible(custom)
+        space = self.space.currentData()
+        for rows, on in ((self.custom_rows, space == "custom"), (self.ocio_rows, space == "ocio")):
+            for label, w in rows:
+                w.setVisible(on)
+                lab = self._form_bb.labelForField(w)
+                if lab:
+                    lab.setVisible(on)
+        if space == "ocio" and self.ocio_space.count() == 0:
+            self._fill_ocio_spaces()
+
+    # ------------------------------------------------------------------ OCIO
+    def ask_ocio_file(self) -> Optional[str]:
+        """File picker for a config (separate method so tests can replace it)."""
+        f, _ = QFileDialog.getOpenFileName(self, "OCIO config", "", "OCIO config (*.ocio);;All (*)")
+        return f or None
+
+    def _fill_ocio_configs(self, want: Optional[str] = None):
+        from ... import ocio
+        cur = self.ocio_config.currentData() if want is None else want
+        self.ocio_config.blockSignals(True)
+        self.ocio_config.clear()
+        env = ocio.env_config()
+        if env:
+            self.ocio_config.addItem(f"$OCIO  —  {env}", "")
+        for uri, label in ocio.BUILTIN.items():
+            self.ocio_config.addItem(label, uri)
+        if cur and self.ocio_config.findData(cur) < 0:
+            self.ocio_config.addItem(cur, cur)
+        i = self.ocio_config.findData(cur) if cur is not None else -1
+        self.ocio_config.setCurrentIndex(i if i >= 0 else 0)
+        self.ocio_config.blockSignals(False)
+
+    def _browse_ocio(self):
+        f = self.ask_ocio_file()
+        if f:
+            self._fill_ocio_configs(f)
+            self._ocio_config_changed()
+
+    def _ocio_config_changed(self, *_):
+        self._fill_ocio_spaces(self.ocio_space.currentData(), keep_missing=False)
+        self._changed()
+
+    def _fill_ocio_spaces(self, want: Optional[str] = None, keep_missing: bool = True):
+        """keep_missing: show a saved colour space even if the config no longer has it."""
+        from ... import ocio
+        self.ocio_space.blockSignals(True)
+        self.ocio_space.clear()
+        err = ""
+        try:
+            spaces = ocio.colorspaces(self.ocio_config.currentData() or None)
+        except LuttyError as e:
+            spaces, err = [], str(e)
+        for sp in spaces:
+            kind = ocio.ENCODING_KIND.get(sp["encoding"], "?")
+            fam = f"{sp['family']} / " if sp["family"] else ""
+            self.ocio_space.addItem(f"{fam}{sp['name']}   ({kind})", sp["name"])
+            self.ocio_space.setItemData(self.ocio_space.count() - 1,
+                                        sp["description"] or sp["name"], Qt.ItemDataRole.ToolTipRole)
+        if want and keep_missing and self.ocio_space.findData(want) < 0:
+            self.ocio_space.addItem(f"{want}   (not in this config)", want)
+        i = self.ocio_space.findData(want) if want else -1
+        if i < 0:
+            i = next((k for k in range(self.ocio_space.count())
+                      if self.ocio_space.itemData(k) in ("ACEScg", "scene_linear")), 0)
+        self.ocio_space.setCurrentIndex(i if self.ocio_space.count() else -1)
+        self.ocio_space.blockSignals(False)
+        self.ocio_info.setText(f"<span style='color:#ff6b6b'>{err}</span>" if err else "")
 
     def _domain_toggled(self, on, emit=True):
         self.domain_lo.setEnabled(on)
@@ -357,7 +459,7 @@ class SetupPage(QWidget):
     def _show_default_domain(self):
         space = self.space.currentData()
         dom = (0.0, 1.0)
-        if space != "custom":
+        if space not in ("custom", "ocio"):
             dom = csp.PRESETS[space].domain
         for w, v in ((self.domain_lo, dom[0]), (self.domain_hi, dom[1])):
             w.blockSignals(True)
@@ -557,6 +659,12 @@ class SetupPage(QWidget):
             self.plan, self.error = None, str(e)
         self.layout_preview.set_plan(self.plan, self.error)
         self.generate_btn.setEnabled(self.plan is not None)
+        if cfg.input_space == "ocio" and self.plan is not None and self.plan.space.ocio:
+            o = self.plan.space.ocio
+            self.ocio_info.setText(f"OCIO says: {o['encoding'] or 'no encoding'} · "
+                                   f"{o['reference']}-referred → lutty treats it as "
+                                   f"<b>{self.plan.space.kind}</b>; mid-grey at "
+                                   f"{self.plan.refs['grey']['value']:.4g}")
         self._render_status(cfg)
         self._sync_settings_preset(cfg)
         self.config_changed.emit()
