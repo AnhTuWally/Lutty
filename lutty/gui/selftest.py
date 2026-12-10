@@ -76,6 +76,18 @@ def run(app) -> int:
               f"verdict: {rep.get('verdict')}")
         win.show_in_viewer("spatial")
         check(win.viewer.diff is not None, "viewer difference image")
+        win.go("bake")
+        win.bake.start()
+        check(wait(lambda: not win.bake.running and win.bake.result is not None),
+              "bake finished")
+        res = win.bake.result or {}
+        files = [Path(f) for f in res.get("files", [])]
+        check(any(f.suffix == ".cube" and f.is_file() for f in files) and
+              any(f.suffix == ".clf" and f.is_file() for f in files), "wrote .cube and .clf")
+        check("ramps" in res.get("accuracy", {}), f"bake checked against the ramps: "
+              f"{res.get('summary', '')[:80]}")
+        win.show_in_viewer("lut_ramps")
+        check(win.viewer.diff is not None, "viewer: box vs baked LUT")
         check(not errors, f"no error dialogs {errors if errors else ''}")
         win.close()
         win.deleteLater()

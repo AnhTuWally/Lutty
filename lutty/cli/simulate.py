@@ -35,10 +35,13 @@ def main(argv=None) -> int:
     p.add_argument("--highlight-range", action="store_true",
                    help="make the box respond to values far above the lattice top")
     p.add_argument("--seed", type=int, default=None, help="noise seed")
+    p.add_argument("--separable", action="store_true",
+                   help="per-channel curves only (a 1D LUT can represent it)")
     a = p.parse_args(argv)
     o = SimOptions(exposure=a.exposure, harsh=a.harsh, highlight_range=a.highlight_range,
                    auto_exposure=a.auto_exposure, sharpen=a.sharpen, noise=a.noise,
-                   flip=a.flip, shift=a.shift, seed=a.seed)
+                   flip=a.flip, shift=a.shift, seed=a.seed,
+                   separable=a.separable)
     try:
         written = render_folder(a.diagnostics, a.out, o, a.format)
     except LuttyError as e:

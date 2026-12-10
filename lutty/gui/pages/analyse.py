@@ -52,6 +52,7 @@ class AnalysePage(QWidget):
     analysed = Signal(object)          # report dict
     view_requested = Signal(str)       # viewer preset
     back_requested = Signal()
+    next_requested = Signal()
 
     def __init__(self, files_provider: Callable[[], dict], outputs_provider: Callable[[], Path],
                  parent=None):
@@ -151,6 +152,9 @@ class AnalysePage(QWidget):
         self.cube.clicked.connect(self._open_cube)
         for b in (self.open_dir, self.copy, self.cube):
             row.addWidget(b)
+        self.next_btn = QPushButton("Next: bake  →")
+        self.next_btn.clicked.connect(self.next_requested)
+        row.addWidget(self.next_btn)
         v.addLayout(row)
 
     # ------------------------------------------------------------------ state
@@ -215,7 +219,8 @@ class AnalysePage(QWidget):
         self.tree.resizeColumnToContents(0)
         recs = "".join(f"<li>{x}</li>" for x in r["recommendations"])
         self.recs.setHtml(f"<h3>Recommended bake settings</h3><ul>{recs}</ul>"
-                          "<p style='color:#999'>The Bake step will start from these.</p>")
+                          "<p style='color:#999'>The Bake step shows these next to its "
+                          "settings.</p>")
         txt = self.project.analysis_dir / "report.txt"
         self.text.setPlainText(txt.read_text(encoding="utf-8") if txt.is_file() else "")
         png = self.project.analysis_dir / "ramps_plot.png"

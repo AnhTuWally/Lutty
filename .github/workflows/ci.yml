@@ -59,3 +59,5 @@ jobs:
           lutty-diag -i acescg --canvas 960x540 -n 9 -o demo --no-preview
           lutty-simulate demo
           lutty-analyze demo
+          lutty-bake demo --size 17
+          lutty-apply demo/bake/acescg_to_rec709_17.cube demo/06_ramps.exr --compare demo/outputs/06_ramps.png

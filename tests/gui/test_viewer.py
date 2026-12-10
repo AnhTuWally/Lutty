@@ -23,7 +23,8 @@ def analysed(window, qtbot, tmp_path):
 def test_presets_and_difference(window, analysed):
     v = window.viewer
     window.go("viewer")
-    assert all(b.isEnabled() for b in v.preset_buttons.values())
+    assert all(b.isEnabled() for k, b in v.preset_buttons.items() if not k.startswith("lut"))
+    assert not any(b.isEnabled() for k, b in v.preset_buttons.items() if k.startswith("lut"))
     v.show_preset("determinism")
     assert v.current_mode() == "diff" and v.diff is not None
     assert v.diff[v.diff_mask].max() == 0                  # sim box is deterministic
@@ -114,5 +115,8 @@ def test_lattice_presets_zoom_to_lattice(window, analysed):
     v = window.viewer
     v.show_preset("bright")
     assert v.canvas.scale > 2                                # 9^3 lattice is tiny at fit
-    v.show_preset("ramps")
-    assert v.canvas.scale < 1.5
+    v.show_preset("input_vs_render")
+    fit = v.canvas.scale
+    assert fit < 1.5
+    v.show_preset("ramps")                                   # zoomed to the ramp bands
+    assert fit < v.canvas.scale < 2

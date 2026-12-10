@@ -14,10 +14,10 @@ from .. import __version__
 from ..errors import LuttyError
 from . import help_text as H
 from .pages.analyse import AnalysePage, verdict_level
+from .pages.bake import BakePage
 from .pages.generate import GeneratePage
 from .pages.render import RenderPage
 from .pages.viewer import ViewerPage
-from .pages.placeholder import PlaceholderPage
 from .pages.setup import SetupPage
 from .pages.welcome import WelcomePage
 from .project import Project, add_recent, recent_projects
@@ -67,15 +67,14 @@ class MainWindow(QMainWindow):
         self.generate = GeneratePage()
         self.render = RenderPage()
         self.analyse = AnalysePage(self.render.effective_files, self.render.outputs_dir)
-        self.viewer = ViewerPage(self.render.effective_files)
+        self.bake = BakePage(self.render.effective_files, self.render.outputs_dir)
+        self.viewer = ViewerPage(self.render.effective_files, self.bake.viewer_sources)
         self.pages = {
             "setup": self.setup,
             "generate": self.generate,
             "render": self.render,
             "analyse": self.analyse,
-            "bake": PlaceholderPage("⑤ Bake", "Coming once the bake engine exists. The "
-                                    "Analyse step's recommended settings will be its starting "
-                                    "point."),
+            "bake": self.bake,
             "viewer": self.viewer,
         }
         self.stack.addWidget(self.welcome)
@@ -98,6 +97,10 @@ class MainWindow(QMainWindow):
         self.analyse.back_requested.connect(lambda: self.go("render"))
         self.analyse.analysed.connect(lambda _: self._update_steps())
         self.analyse.view_requested.connect(self.show_in_viewer)
+        self.analyse.next_requested.connect(lambda: self.go("bake"))
+        self.bake.back_requested.connect(lambda: self.go("analyse"))
+        self.bake.baked.connect(lambda _: self._update_steps())
+        self.bake.view_requested.connect(self.show_in_viewer)
 
     def _build_menus(self):
         m = self.menuBar().addMenu("&File")
@@ -154,6 +157,8 @@ class MainWindow(QMainWindow):
             self.generate.refresh()
         elif key == "analyse":
             self.analyse.refresh()
+        elif key == "bake":
+            self.bake.refresh()
         elif key == "viewer":
             self.viewer.refresh()
 
@@ -250,6 +255,7 @@ class MainWindow(QMainWindow):
         if project.generated:
             self.render.show_project(project)
         self.analyse.show_project(project)
+        self.bake.show_project(project)
         self.viewer.show_project(project)
         self.statusBar().showMessage(f"Project: {project.folder}")
         self._update_steps()
@@ -260,6 +266,9 @@ class MainWindow(QMainWindow):
             return False
         if self.analyse.running:
             self.error("The analysis is still running - wait for it or cancel it first.")
+            return False
+        if self.bake.running:
+            self.error("A bake is still running - wait for it or cancel it first.")
             return False
         return True
 
@@ -291,6 +300,7 @@ class MainWindow(QMainWindow):
         add_recent(self.project.folder)
         self.render.show_project(self.project)
         self.analyse.show_project(self.project)
+        self.bake.show_project(self.project)
         self.viewer.show_project(self.project)
         self._update_steps()
         self.statusBar().showMessage(f"Generated {len(manifest['files'])} images in "
@@ -313,6 +323,8 @@ class MainWindow(QMainWindow):
         self._update_steps()
         if self.current_step() == "analyse":
             self.analyse.refresh()
+        elif self.current_step() == "bake":
+            self.bake.refresh()
         elif self.current_step() == "viewer":
             self.viewer.refresh()
 
@@ -332,23 +344,27 @@ class MainWindow(QMainWindow):
                 if r:
                     marks["analyse"] = {"ok": "  ✓", "warn": "  ⚠", "fail": "  ✗"}[
                         verdict_level(r["verdict"])]
+                lv = self.bake.level()
+                if lv:
+                    marks["bake"] = {"ok": "  ✓", "warn": "  ⚠", "fail": "  ✗"}.get(lv, "  ✓")
         for i, (key, label) in enumerate(STEPS):
             it = self.steps.item(i)
-            it.setText(label + marks[key] + ("   ·soon" if key == "bake" else ""))
+            it.setText(label + marks[key])
             it.setToolTip({"setup": "Settings for the probe images",
                            "generate": "Write the diagnostic images",
                            "render": "Bring the black box's renders back",
                            "analyse": "Analyse the renders",
-                           "bake": "Bake the LUT (coming later)",
+                           "bake": "Bake the LUT (.cube / .clf) and check it against the box",
                            "viewer": "Look at the inputs and renders: exposure, channels, "
                                      "pixel values, A/B wipe, differences"}[key])
 
     # ------------------------------------------------------------------ close
     def closeEvent(self, e):
-        busy = [w for w in (self.generate.worker, self.analyse.worker) if w is not None]
+        busy = [w for w in (self.generate.worker, self.analyse.worker, self.bake.worker)
+                if w is not None]
         if busy:
-            if not self.confirm("Work in progress", "Images are still being generated or "
-                                "analysed. Cancel and quit?", "Cancel and quit"):
+            if not self.confirm("Work in progress", "Images are still being generated, "
+                                "analysed or baked. Cancel and quit?", "Cancel and quit"):
                 e.ignore()
                 return
             for w in busy:

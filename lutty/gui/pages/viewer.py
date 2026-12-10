@@ -39,10 +39,16 @@ PRESETS = {
     "dark": ("out:01_lattice", "out:05_surround_dark", "diff",
              "Lattice colours with a dark surround"),
     "ramps": ("in:06_ramps", "out:06_ramps", "wipe", "The ramps image: input against render"),
+    "lut_ramps": ("out:06_ramps", "lut:06_ramps", "diff",
+                  "The black box against the baked LUT on the ramps: what the LUT gets wrong "
+                  "between lattice points"),
+    "lut_own": ("ref:own", "lut:own", "wipe",
+                "Your own test image: the black box's render against the baked LUT"),
 }
 PRESET_LABELS = {"input_vs_render": "Input ↔ render", "determinism": "01 ↔ 02 repeat",
                  "spatial": "01 ↔ 03 un-shuffled", "bright": "01 ↔ 04 bright",
-                 "dark": "01 ↔ 05 dark", "ramps": "Ramps in ↔ out"}
+                 "dark": "01 ↔ 05 dark", "ramps": "Ramps in ↔ out",
+                 "lut_ramps": "Box ↔ LUT ramps", "lut_own": "Box ↔ LUT own image"}
 MODES = [("single", "A only"), ("wipe", "A | B wipe"), ("diff", "Difference |A − B|")]
 VIEWS = [("auto", "Auto"), ("raw", "Raw values"), ("log", "Log (input space)"),
          ("srgb", "Linear → sRGB")]
@@ -55,9 +61,11 @@ def _mono() -> QFont:
 class ViewerPage(QWidget):
     back_requested = Signal()
 
-    def __init__(self, files_provider: Callable[[], dict], parent=None):
+    def __init__(self, files_provider: Callable[[], dict],
+                 extras_provider: Optional[Callable[[], dict]] = None, parent=None):
         super().__init__(parent)
         self.files_provider = files_provider
+        self.extras_provider = extras_provider      # key -> (label, path): e.g. baked LUT checks
         self.project: Optional[Project] = None
         self._cache: dict[tuple, np.ndarray] = {}
         self._pmaps: dict[str, np.ndarray] = {}
@@ -204,6 +212,8 @@ class ViewerPage(QWidget):
                 out[f"out:{n}"] = (f"Render {n}", files[n])
                 if n == "03_lattice_shuffled":
                     out[f"out:{UNSHUFFLED}"] = ("Render 03 un-shuffled", files[n])
+        if self.extras_provider is not None:
+            out.update(self.extras_provider())
         return out
 
     def refresh(self):
@@ -247,6 +257,12 @@ class ViewerPage(QWidget):
         if preset in ("determinism", "spatial", "bright", "dark"):
             lay, g = I.layout(m), m["lattice"]["guard_band_px"]
             self.canvas.fit_rect(lay.x0 - g, lay.y0 - g, lay.width + 2 * g, lay.height + 2 * g)
+        elif preset in ("ramps", "lut_ramps") and m.get("ramps"):
+            r = m["ramps"]
+            y0 = min(b["y"] for b in r["bands"])
+            y1 = max(b["y"] + b["height"] for b in r["bands"])
+            pad = 24
+            self.canvas.fit_rect(r["x0"] - pad, y0 - pad, r["samples"] + 2 * pad, y1 - y0 + 2 * pad)
         else:
             self.canvas.fit()
 
@@ -377,10 +393,13 @@ class ViewerPage(QWidget):
         show_b_first = (mode == "wipe" and self.arr_b is not None and
                         x >= self.canvas.wipe * self.arr_a.shape[1])
         slot = self._slot(kb if show_b_first else ka)
-        info = I.describe_pixel(self.project.manifest,
-                                "01_lattice" if slot == UNSHUFFLED else slot, x, y,
-                                self._pmap("01_lattice" if slot == UNSHUFFLED else slot)
-                                if slot in LATTICE_SLOTS else None)
+        if slot not in NAMES and slot != UNSHUFFLED:           # not a diagnostic image
+            info = I.PixelInfo("other", "")
+        else:
+            info = I.describe_pixel(self.project.manifest,
+                                    "01_lattice" if slot == UNSHUFFLED else slot, x, y,
+                                    self._pmap("01_lattice" if slot == UNSHUFFLED else slot)
+                                    if slot in LATTICE_SLOTS else None)
 
         def val(arr):
             if arr is None or y >= arr.shape[0] or x >= arr.shape[1]:

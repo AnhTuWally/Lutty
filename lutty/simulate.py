@@ -33,6 +33,7 @@ class SimOptions:
     flip: bool = False
     shift: int = 0
     seed: Optional[int] = None
+    separable: bool = False        # per-channel curves only (no matrix, no saturation)
 
 
 def box(img: np.ndarray, o: SimOptions, rng: Optional[np.random.Generator] = None) -> np.ndarray:
@@ -46,11 +47,14 @@ def box(img: np.ndarray, o: SimOptions, rng: Optional[np.random.Generator] = Non
         v = np.maximum(v * 0.6 * o.exposure, 0)
         return v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14)   # filmic curve
 
-    x = tone(x @ AP1_TO_709.T) if o.harsh else tone(x) @ AP1_TO_709.T
-    if o.highlight_range:
-        x = x * (1 - 0.15 * np.exp(-img.mean(axis=2, keepdims=True) / 400.0))
-    lum = x @ np.array([0.2126, 0.7152, 0.0722])
-    x = lum[..., None] + 1.15 * (x - lum[..., None])                    # saturation: non-separable
+    if o.separable:
+        x = tone(x)
+    else:
+        x = tone(x @ AP1_TO_709.T) if o.harsh else tone(x) @ AP1_TO_709.T
+        if o.highlight_range:
+            x = x * (1 - 0.15 * np.exp(-img.mean(axis=2, keepdims=True) / 400.0))
+        lum = x @ np.array([0.2126, 0.7152, 0.0722])
+        x = lum[..., None] + 1.15 * (x - lum[..., None])                # saturation: non-separable
     x = np.clip(x, 0, 1) ** (1 / 2.4)
     if o.sharpen:
         pad = np.pad(x, ((1, 1), (1, 1), (0, 0)), mode="edge")
