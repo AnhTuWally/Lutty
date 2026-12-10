@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lutty"
+version = "0.6.0"
+description = "Build LUTs from black-box colour transforms by probing them with known images"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "OpenEXR>=3.3",
+    "OpenImageIO>=3.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/AnhTuWally/Lutty"
+Issues = "https://github.com/AnhTuWally/Lutty/issues"
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.6", "pyqtgraph>=0.13"]
+# test: library tests only (GUI tests skip). dev: everything, including the GUI tests.
+test = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-qt>=4.4", "PySide6>=6.6", "pyqtgraph>=0.13"]
+build = ["pyinstaller>=6.10"]
+
+[project.scripts]
+lutty-diag = "lutty.cli.diag:main"
+lutty-analyze = "lutty.cli.analyze:main"
+lutty-simulate = "lutty.cli.simulate:main"
+
+[project.gui-scripts]
+lutty-gui = "lutty.gui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["lutty*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
